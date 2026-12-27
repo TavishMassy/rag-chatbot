@@ -1,80 +1,134 @@
-# 🏛️ VGU One Ai Assistant (RAG)
-https://ragbotjarvis-twhygdejckztzwcyyyrypu.streamlit.app/
+# VGU One AI Assistant (RAG)
 
-An intelligent, authoritative student success AI designed to provide accurate information from the **VGU Student Handbook**, **Hostel Booklet**, **Club Brochure** and **ACIC Document**. This project demonstrates a production-ready **Retrieval-Augmented Generation (RAG)** pipeline.
+Retrieval-Augmented Generation (RAG) chatbot that answers student and faculty questions strictly from Vivekananda Global University (VGU) handbooks using an n8n orchestration workflow, Gemini 2.5 Flash Lite, `gemini-embedding-001`, and Supabase (`pgvector`) with mandatory document/page citations.
 
----
+![Python](https://img.shields.io/badge/Python-3.11-3776AB?style=flat-square&logo=python&logoColor=white)
+![Streamlit](https://img.shields.io/badge/Streamlit-FF4B4B?style=flat-square)
+![n8n](https://img.shields.io/badge/n8n-2.10.4-EA4B71?style=flat-square)
+![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white)
+![Supabase pgvector](https://img.shields.io/badge/Supabase-pgvector-4169E1?style=flat-square&logo=postgresql&logoColor=white)
+![Google Gemini](https://img.shields.io/badge/Gemini-2.5%20Flash%20Lite-4285F4?style=flat-square)
 
-## 🛠️ Infrastructure & Tech Stack
-
-
-### 🚀 Backend: Hugging Face Docker Space (n8n)
-The "Brain" of this project is a self-hosted **n8n orchestration engine** running within a custom **Docker container** on Hugging Face Spaces.
-
-
-### 🐧 Backend Environment (n8n + Docker)
-The orchestration layer is hosted in a **Hugging Face Docker Space** using a customized `node:20-alpine` image.
-* **Alpine Linux Base:** I selected a minimal Alpine-based image to reduce the container footprint, resulting in faster deployment cycles and lower memory overhead.
-* **Node.js 20:** Ensures compatibility with the latest n8n enterprise features and AI nodes.
-
-
-### 💾 Data Persistence & Volume Mapping
-Hugging Face Spaces utilize **ephemeral storage**, meaning any data saved locally is lost upon container restart. To solve this:
-* **Custom Volume Mapping:** I implemented a persistent storage strategy by mapping the n8n user folder (`/root/.n8n`) to a dedicated volume. 
-* **Persistence:** This ensures that n8n credentials (Gemini/Supabase API keys) and workflow definitions remain intact even if the cloud instance reboots.
-
-
-### 🛡️ Security & Access Control
-Deploying an AI to the public web requires specific security hardening:
-* **Permission Overrides:** To bypass the strict "Read-Only" filesystem of the HF environment, I applied specific `chmod 777` permission overrides during the build process to allow n8n to initialize its internal SQLite database successfully.
-* **RAG-Based Hardening:** The system is protected against "Prompt Injection" by a strict system prompt that forces the LLM to derive answers **EXCLUSIVELY** from the Student Handbook.
-* **Endpoint Obscurity:** The n8n backend is protected via a unique UUID-based webhook endpoint, preventing unauthorized API calls from external sources.
-
-
-### 🧠 Intelligence: Google Gemini 2.5 Flash Lite
-- **Model:** `gemini-2.5-flash-lite`
-- **Role:** Synthesis of retrieved handbook text into natural, professional language.
-- **Constraint:** Strictly limited to provided context to ensure **zero hallucinations**.
-
-
-### 📁 Database: Supabase (pgvector)
-- **Storage:** Vectorized embeddings of the documents in `SUPABASE`.
-- **Retrieval:** Similarity search using `text-embedding-001` to match user queries with handbook clauses.
-
-
-### 🎨 Frontend: Streamlit
-- **UI:** Custom-styled to match the official **VGU One Portal**.
-- **UX:** Top-navigation tabs for seamless switching between Chat, Architecture, and Contact.
-
+> [!WARNING]
+> **Status: Retired / Offline**
+>
+> The legacy live Streamlit URL (~~`https://ragbotjarvis-twhygdejckztzwcyyyrypu.streamlit.app/`~~) and the Hugging Face Spaces n8n backend (`Tamtedd-n8n.hf.space`) are **retired and no longer active**. This repository is preserved as an archival reference of the v1 architecture.
 
 ---
 
-## 🏗️ System Flow
+## Quickstart
 
-1.  **Request:** User asks a query on the Streamlit frontend.
-2.  **Trigger:** Streamlit sends a POST request to the **n8n Production Webhook** on Hugging Face.
-3.  **Search:** n8n queries **Supabase** via vector similarity search.
-4.  **Prompting:** n8n sends the retrieved "Context" + User "Query" to **Gemini Flash**.
-5.  **Output:** The LLM returns the answer with a **PDF Page Citation**, which is then rendered on the UI.
+Run both the local n8n backend and the Streamlit UI (requires Docker, Python 3.11+, a Google Gemini API key, and a Supabase project with a `documents` pgvector table):
 
+```bash
+git clone <repo-url> && cd rag-chatbot
+docker compose up -d
+pip install -r requirements.txt && streamlit run app.py
+```
+
+After `docker compose up -d`, open `http://localhost:5678`, import `VGU_Workflow.json`, configure the Gemini and Supabase credentials, activate the workflow, upload the chunked JSON generated by the companion [`rag-data-chunker`](https://github.com/TavishMassy/rag-data-chunker) tool via the workflow's Form Trigger, and point `N8N_WEBHOOK_URL` in `app.py` to your local webhook endpoint (`http://localhost:5678/webhook/5f8469c2-9254-49bd-8936-b9647b3b36ef`).
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart TD
+    userBrowser["Student Browser"] --> streamlitUi["Streamlit UI (app.py)"]
+    streamlitUi -->|"POST chatInput JSON"| webhookNode["n8n Webhook Node"]
+    webhookNode --> aiAgent["n8n AI Agent (VGU_Workflow.json)"]
+    aiAgent --> chatModel["Google Gemini (gemini-2.5-flash-lite)"]
+    aiAgent -->|"retrieve-as-tool"| vectorStore["Supabase Vector Store (documents)"]
+    vectorStore --> embedQuery["Gemini Embeddings (gemini-embedding-001)"]
+
+    adminForm["JSON from rag-data-chunker (Form Trigger)"] --> extractFile["Extract & Split Out (data)"]
+    extractFile --> textSplitter["Default Data Loader & Character Splitter"]
+    textSplitter --> embedIngest["Gemini Embeddings (gemini-embedding-001)"]
+    embedIngest --> |"insert"| vectorStore
+```
+*Two-path architecture defined in `VGU_Workflow.json`: an ingestion form pipeline that accepts pre-chunked JSON from [`rag-data-chunker`](https://github.com/TavishMassy/rag-data-chunker) and stores embeddings in Supabase, and a webhook-triggered RAG agent that retrieves context before synthesizing cited responses.*
 
 ---
 
-## 📖 Installation & Usage
+## Core Request Flow
 
-### Backend (n8n on Hugging Face)
-1. Use the provided `Dockerfile` "docker-hugging-space.txt" to spin up an n8n instance on HF Spaces.
-2. Set Environment Variables: `N8N_PORT=7860`, `DB_TYPE=sqlite`, `N8N_USER_FOLDER=/root/.n8n`.
-   - 🛠️ One quick warning on URLs
-    Hugging Face can be picky about trailing slashes.
-    When you fill in your variables, make sure they look like this:
-    WEBHOOK_URL: https://<user_name>-<space_name>.hf.space (No / at the end)
-    N8N_HOST: <user_name>-<space_name>.hf.space (No https:// and no /)
-4. Import `VGU_Workflow.json`.
-
-### Frontend (Streamlit)
-1. Clone this repo.
-2. Update `N8N_WEBHOOK_URL` in `app.py` with your HF Space link.
-3. Run `streamlit run app.py`.
+```mermaid
+sequenceDiagram
+    participant U as Student
+    participant S as Streamlit UI
+    participant N as n8n Webhook
+    participant A as AI Agent
+    participant V as Supabase Vector Store
+    participant G as Gemini 2.5 Flash Lite
+    U->>S: Submit question in chat input
+    S->>N: POST JSON chatInput with 10s timeout
+    N->>A: Trigger workflow with body.chatInput
+    A->>V: Call VGU_knowledge_base tool
+    V-->>A: Return matching chunks and metadata
+    A->>G: Synthesize grounded reply with citations
+    G-->>A: Formatted response text
+    A-->>S: Return JSON output field
+    S-->>U: Render markdown message and history
+```
+*Runtime chat lifecycle from `app.py` through the n8n AI Agent, vector retrieval tool, and Gemini synthesis step.*
 
 ---
+
+## Key Engineering Features & Guardrails
+
+- **Grounded Retrieval & Hallucination Control** — The system prompt in `VGU_Workflow.json` (`AI Agent` node) forces tool use (`VGU_knowledge_base`) on every query and defines a strict fallback message directing students to the Registrar's Office when no handbook match exists.
+- **Source & Page Citation Protocol** — Retrieved chunks are instructed to differentiate between PDF page metadata and internal printed handbook page numbers, appending `Source`, `Pages`, and `Access Document` links at the end of responses.
+- **Dual Trigger Support** — `VGU_Workflow.json` supports both production HTTP requests (`Webhook` node) and built-in workflow testing (`When chat message received` chat trigger normalized via `Edit Fields`).
+- **Session-Aware Chat UI** — `app.py` preserves conversation history in `st.session_state.messages`, separates rendered history from bottom-pinned input using `st.container()`, and handles HTTP `404`/`500` and request timeouts distinctly.
+- **Reproducible Dev Environment** — `.devcontainer/devcontainer.json` configures Python 3.11, installs `requirements.txt`, forwards port `8501`, and auto-launches Streamlit.
+
+---
+
+## Key Engineering Decisions & Trade-Offs
+
+- **n8n visual orchestration over a custom Python backend:** Enabled rapid iteration on document ingestion, LangChain agent nodes, and credential management via `VGU_Workflow.json`, at the cost of running a stateful Node.js container with SQLite persistence (`/root/.n8n`).
+- **Supabase (`pgvector`) over self-hosted vector DB:** Offloaded vector storage and similarity search outside the ephemeral Hugging Face Docker container, simplifying persistence at the cost of an external database dependency and free-tier inactivity pauses.
+- **Gemini 2.5 Flash Lite + `gemini-embedding-001`:** Chosen for low-latency synthesis and lightweight RAG throughput over larger reasoning models.
+
+---
+
+## Known Limitations
+
+> [!WARNING]
+> - **Retired live deployment:** The hardcoded `N8N_WEBHOOK_URL` in `app.py` points to a retired Hugging Face Space (`https://Tamtedd-n8n.hf.space/webhook/...`), and the public Streamlit Cloud link is offline.
+> - **Short request timeout & broad exception handling:** `app.py` calls `requests.post(..., timeout=10)` and uses a bare `except:` block, which causes premature timeouts on cold starts and hides underlying error causes.
+> - **Heavy Docker image & root permissions:** `docker-hugging-space.txt` runs as `USER root`, applies `chmod -R 777` to `/root/.n8n`, and installs unused system packages (`chromium`, `ffmpeg`, `yt-dlp`, `cairo-dev`, `pango-dev`, `build-base`) that are not referenced by `VGU_Workflow.json`.
+> - **Chunking & prompt hygiene:** `Character Text Splitter` in `VGU_Workflow.json` uses `separator: "="` with `chunkSize: 10000`, and the system prompt contains a leftover `[cite: 15, 16]` marker and a formatting typo (`ACIC Booklet*.`).
+> - **Unpinned dependencies & no authentication:** `requirements.txt` does not pin versions for `streamlit` or `requests`, and the webhook endpoint relies solely on UUID path obscurity rather than header authentication.
+
+---
+
+## Repository Structure
+
+```text
+rag-chatbot/
+├── .devcontainer/
+│   └── devcontainer.json       # Python 3.11 devcontainer & port 8501 setup
+├── app.py                      # Streamlit frontend (chat, architecture, connect tabs)
+├── docker-compose.yml          # Local n8n backend service (port 5678, named volume)
+├── docker-hugging-space.txt    # Dockerfile used for the retired HF Spaces n8n host
+├── requirements.txt            # Python dependencies (streamlit, requests)
+├── VGU_Workflow.json           # Exported n8n ingestion and RAG query workflow
+└── README.md
+```
+
+---
+
+## Verification / Running Tests
+
+No automated test suite (`pytest` or evaluation harness) exists in this repository. To run a quick local syntax check on the Python frontend:
+
+```bash
+python -m py_compile app.py
+```
+
+And to verify the local n8n Compose configuration without starting containers:
+
+```bash
+docker compose config -q
+```
