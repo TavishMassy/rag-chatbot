@@ -95,11 +95,16 @@ sequenceDiagram
 ## Known Limitations
 
 > [!WARNING]
+> - **State-loss bottleneck (ephemeral container + SQLite):** n8n stores workflows, credentials, and execution state in a local SQLite database (`/home/node/.n8n/database.sqlite`). Because Hugging Face Spaces uses an ephemeral filesystem, whenever the container sleeps and restarts, **all n8n workflows and credentials are wiped** and must be manually re-imported and reconfigured.
 > - **Retired live deployment:** The hardcoded `N8N_WEBHOOK_URL` in `app.py` points to a retired Hugging Face Space (`https://Tamtedd-n8n.hf.space/webhook/...`), and the public Streamlit Cloud link is offline.
 > - **Short request timeout & broad exception handling:** `app.py` calls `requests.post(..., timeout=10)` and uses a bare `except:` block, which causes premature timeouts on cold starts and hides underlying error causes.
 > - **Heavy Docker image & root permissions:** `docker-hugging-space.txt` runs as `USER root`, applies `chmod -R 777` to `/root/.n8n`, and installs unused system packages (`chromium`, `ffmpeg`, `yt-dlp`, `cairo-dev`, `pango-dev`, `build-base`) that are not referenced by `VGU_Workflow.json`.
 > - **Chunking & prompt hygiene:** `Character Text Splitter` in `VGU_Workflow.json` uses `separator: "="` with `chunkSize: 10000`, and the system prompt contains a leftover `[cite: 15, 16]` marker and a formatting typo (`ACIC Booklet*.`).
 > - **Unpinned dependencies & no authentication:** `requirements.txt` does not pin versions for `streamlit` or `requests`, and the webhook endpoint relies solely on UUID path obscurity rather than header authentication.
+> - **Docker & n8n hardening gaps (`docker-hugging-space.txt`):** `N8N_ENCRYPTION_KEY` is declared as a build-time `ARG` (risking leaking secrets into image layers), and `NODE_FUNCTION_ALLOW_BUILTIN=*` / `NODE_FUNCTION_ALLOW_EXTERNAL=*` grant unrestricted Node.js module access.
+> - **Wide-open CORS (`docker-compose.yml`):** `N8N_DEFAULT_CORS=true` and `N8N_CORS_ALLOW_ORIGIN=*` allow requests from any origin.
+> - **Ingestion rate-limit & duplication risk (`VGU_Workflow.json`):** `embeddingBatchSize: 2000` can trigger Gemini `429` rate limits on large uploads, and re-uploading a JSON file inserts duplicate chunks (no upsert/deduplication).
+> - **Error banner wiped on rerun & missing `429`/`503` handling (`app.py`):** `st.rerun()` executes unconditionally after errors, clearing the error message before users can read it; non-JSON error responses fall into the bare `except:` and display `"Connection failed."`.
 
 ---
 
