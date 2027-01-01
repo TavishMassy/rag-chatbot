@@ -170,12 +170,30 @@ rag-chatbot/
 
 Before touching Docker, Secret Manager, CI, or UI polish, prove the full end-to-end loop locally:
 
-1. **The Impossible Toy (`scripts/ingest.py`):** Embed 5–10 sample handbook chunks and save them to Firestore `(default)`. Verify retrieval works from the terminal.
+1. [x] **The Impossible Toy (`scripts/ingest.py`):** Embed chunks from `rag-data-chunker` (`bba.json`, 79 chunks) and save them to Firestore `(default)` (`768`-dim vectors). Verified working.
 2. **The Ugly Skeleton (`backend/main.py` + `frontend/index.html`):**
    - Single-file FastAPI app with `GET /health` and `POST /chat` (query Firestore → call Gemini → return text).
    - Bare HTML page with one input box, one Send button, and a plain `<p>` tag for the answer.
 3. **Follow the Friction:** Only add `429` retry/backoff, `Dockerfile`, `X-API-Key`, Secret Manager, `style.css`, and CI as each real need comes up.
 4. **Ship Unready:** Deploy the working skeleton to Cloud Run + Vercel, test real questions, and polish from real feedback.
+
+### Example Chunk Schema (for `scripts/ingest.py` & Firestore)
+
+Keep metadata **separate** from `content` so only clean text gets embedded:
+
+```json
+[
+  {
+    "content": "Minimum attendance requirement is 75% in each subject to appear for end-semester exams.",
+    "source": "student-handbook.pdf",
+    "page": "12",
+    "link": "https://example.edu/student-handbook.pdf"
+  }
+]
+```
+
+- **`content`**: Clean plain text only (no triple-backtick wrappers, no embedded `--- Metadata ---` block, skip garbled OCR infographic pages).
+- **`source` / `page` / `link`**: Stored as structured Firestore fields alongside `embedding` (`768`-dim `Vector`) for exact, reliable citations.
 
 ---
 
